@@ -8,7 +8,6 @@
   <meta name="apple-mobile-web-app-title" content="小樹苗記帳">
   
   <link rel="apple-touch-icon" href="小樹苗.jpg">
-  <link rel="icon" type="image/png" href="小樹苗.jpg">
   
   <title>小樹苗成長計劃</title>
   
@@ -33,6 +32,16 @@
   <script type="text/babel">
     const { useState, useEffect, useMemo, useRef } = React;
 
+    // === 版本更新資訊設定 ===
+    const APP_VERSION = '1.2.2'; // 更新版本號
+    const UPDATE_NOTES = [
+      "🎉 新增：密碼鎖功能，可於設定中啟用，保護隱私",
+      "🛡️ 優化：新增版本更新通知，未來遠端更新功能更透明",
+      "🌱 修正：初始帳本歸零，讓小樹苗有一個乾淨的開始",
+      "💡 提示：以後更新不需刪除App圖示，資料永久安全！"
+    ];
+
+    // --- 離線 SVG 圖示 ---
     const Icons = {
       Home: ({size=22}) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>,
       PieChart: ({size=22}) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>,
@@ -89,48 +98,61 @@
       const [profile, setProfile] = useState({ name: 'User', avatar: '✧' });
       const [currentThemeId, setCurrentThemeId] = useState('sapling');
       const [isLoaded, setIsLoaded] = useState(false);
-      const [showSplash, setShowSplash] = useState(true);
-      const [fadeSplash, setFadeSplash] = useState(false);
+      
+      const [password, setPassword] = useState(null);
+      const [isUnlocked, setIsUnlocked] = useState(false);
+      const [showWelcome, setShowWelcome] = useState(false);
+      const [showUpdateModal, setShowUpdateModal] = useState(false);
+      
       const [editingTx, setEditingTx] = useState(null);
       const [confirmConfig, setConfirmConfig] = useState({ isOpen: false, message: '', onConfirm: null });
 
       const theme = THEMES[currentThemeId];
 
       useEffect(() => {
-        const savedTxs = localStorage.getItem('kids-finance-txs-preview');
-        const savedProfile = localStorage.getItem('kids-finance-profile-preview');
-        const savedTheme = localStorage.getItem('kids-finance-theme-preview');
-        
+        // 從 LocalStorage 載入資料
+        const savedTxs = localStorage.getItem('kids-finance-txs');
+        const savedProfile = localStorage.getItem('kids-finance-profile');
+        const savedTheme = localStorage.getItem('kids-finance-theme');
+        const savedPassword = localStorage.getItem('kids-finance-password');
+        const savedVersion = localStorage.getItem('kids-finance-version');
+
+        // 保證：如果沒資料才給 []，如果有舊資料，絕對優先讀取，保證資料不被覆蓋
         if (savedTxs) {
-            setTransactions(JSON.parse(savedTxs));
+          setTransactions(JSON.parse(savedTxs));
         } else {
-            // Provide some dummy data for preview so the chart is visible
-            setTransactions([
-                { id: '1', type: 'expense', category: '餐飲/零食', amount: 150, note: '午餐', date: new Date().toISOString().split('T')[0] },
-                { id: '2', type: 'expense', category: '學習/書籍', amount: 350, note: '文具', date: new Date().toISOString().split('T')[0] },
-                { id: '3', type: 'expense', category: '娛樂/遊戲', amount: 500, note: '買玩具', date: new Date().toISOString().split('T')[0] },
-                { id: '4', type: 'income', category: '零用錢', amount: 1000, note: '本週零用', date: new Date().toISOString().split('T')[0] }
-            ]);
+          setTransactions([]); 
         }
         
-        if (savedProfile) setProfile(JSON.parse(savedProfile));
+        if (!savedProfile && !savedTxs) {
+          setShowWelcome(true);
+        } else if (savedProfile) {
+          setProfile(JSON.parse(savedProfile));
+        }
+
         if (savedTheme && THEMES[savedTheme]) setCurrentThemeId(savedTheme);
+        
+        if (savedPassword) {
+          setPassword(savedPassword);
+        } else {
+          setIsUnlocked(true);
+        }
+
+        if (savedVersion !== APP_VERSION && (savedProfile || savedTxs)) {
+          setShowUpdateModal(true);
+        }
+        if (savedVersion !== APP_VERSION) {
+          localStorage.setItem('kids-finance-version', APP_VERSION);
+        }
+
         setIsLoaded(true);
       }, []);
 
       useEffect(() => {
         if (isLoaded) {
-          const timer1 = setTimeout(() => setFadeSplash(true), 2000);
-          const timer2 = setTimeout(() => setShowSplash(false), 2800);
-          return () => { clearTimeout(timer1); clearTimeout(timer2); };
-        }
-      }, [isLoaded]);
-
-      useEffect(() => {
-        if (isLoaded) {
-          localStorage.setItem('kids-finance-txs-preview', JSON.stringify(transactions));
-          localStorage.setItem('kids-finance-profile-preview', JSON.stringify(profile));
-          localStorage.setItem('kids-finance-theme-preview', currentThemeId);
+          localStorage.setItem('kids-finance-txs', JSON.stringify(transactions));
+          localStorage.setItem('kids-finance-profile', JSON.stringify(profile));
+          localStorage.setItem('kids-finance-theme', currentThemeId);
         }
       }, [transactions, profile, currentThemeId, isLoaded]);
 
@@ -166,26 +188,25 @@
 
       if (!isLoaded) return null;
 
+      if (showWelcome) {
+        return <WelcomeScreen onComplete={(pin) => {
+          if (pin) {
+            setPassword(pin);
+            localStorage.setItem('kids-finance-password', pin);
+          }
+          setShowWelcome(false);
+          setIsUnlocked(true);
+          localStorage.setItem('kids-finance-profile', JSON.stringify(profile));
+        }} theme={theme} />
+      }
+
+      if (password && !isUnlocked) {
+        return <LockScreen password={password} onUnlock={() => setIsUnlocked(true)} onAdminReset={() => { setPassword(null); localStorage.removeItem('kids-finance-password'); setIsUnlocked(true); }} theme={theme} />
+      }
+
       return (
         <div className="min-h-screen font-sans flex justify-center transition-colors duration-500" style={{ backgroundColor: theme.bg }}>
-          {showSplash && (
-            <div className={`fixed inset-0 z-[100] flex flex-col items-center justify-center transition-opacity duration-[800ms] ease-in-out ${fadeSplash ? 'opacity-0' : 'opacity-100'}`}
-                 style={{ background: `linear-gradient(135deg, ${theme.bg} 0%, ${theme.light} 100%)` }}>
-              <div className="relative mb-8 animate-[fadeIn_1s_ease-out]">
-                <svg width="140" height="140" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-                  <circle cx="50" cy="50" r="50" fill="white" fillOpacity="0.5" className="shadow-sm" />
-                  <path d="M50 85C50 85 50 55 50 35C50 25 35 15 35 15" stroke={theme.primary} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round"/>
-                  <path d="M50 45C50 45 65 35 70 20" stroke={theme.primary} strokeWidth="5" strokeLinecap="round" strokeLinejoin="round"/>
-                  <path d="M50 65C50 65 65 60 75 45" stroke={theme.primary} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"/>
-                  <path d="M50 75C50 75 35 70 25 55" stroke={theme.primary} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"/>
-                  <circle cx="35" cy="15" r="7" fill={theme.expense} /><circle cx="70" cy="20" r="6" fill={theme.expense} />
-                  <circle cx="75" cy="45" r="5" fill={theme.accent} /><circle cx="25" cy="55" r="5" fill={theme.accent} />
-                </svg>
-              </div>
-              <h1 className="text-3xl font-bold tracking-widest mb-3 animate-[fadeIn_1.2s_ease-out]" style={{ color: theme.text }}>小樹苗成長計劃</h1>
-              <p className="text-sm font-medium tracking-widest animate-[fadeIn_1.5s_ease-out]" style={{ color: theme.primary }}>每一筆記錄，都是成長的養分</p>
-            </div>
-          )}
+          {showUpdateModal && <UpdateModal notes={UPDATE_NOTES} onClose={() => setShowUpdateModal(false)} theme={theme} />}
 
           <div className="w-full max-w-md bg-white min-h-screen shadow-2xl relative pb-28 overflow-x-hidden pt-safe">
             <header className="sticky top-0 z-10 shadow-sm rounded-b-3xl transition-colors duration-500" style={{ backgroundColor: 'white' }}>
@@ -209,7 +230,7 @@
               {activeTab === 'home' && <HomeView transactions={transactions} theme={theme} profile={profile} onEdit={setEditingTx} />}
               {activeTab === 'add' && <AddRecordView onAdd={handleAddTransaction} theme={theme} />}
               {activeTab === 'stats' && <StatsView transactions={transactions} theme={theme} />}
-              {activeTab === 'settings' && <SettingsView profile={profile} setProfile={setProfile} currentThemeId={currentThemeId} setCurrentThemeId={setCurrentThemeId} transactions={transactions} setTransactions={setTransactions} theme={theme} />}
+              {activeTab === 'settings' && <SettingsView profile={profile} setProfile={setProfile} currentThemeId={currentThemeId} setCurrentThemeId={setCurrentThemeId} transactions={transactions} setTransactions={setTransactions} theme={theme} password={password} setPassword={setPassword} />}
             </main>
 
             <nav className="fixed bottom-0 w-full max-w-md bg-white/95 backdrop-blur-md border-t border-gray-100 flex justify-around items-center py-3 pb-safe z-20 rounded-t-3xl shadow-[0_-5px_20px_rgba(0,0,0,0.03)]">
@@ -226,6 +247,7 @@
             </nav>
 
             {editingTx && <EditRecordModal tx={editingTx} onClose={() => setEditingTx(null)} onSave={handleUpdateTransaction} onDelete={() => handleDeleteTransaction(editingTx.id)} theme={theme} />}
+            
             {confirmConfig.isOpen && (
               <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm px-4 fade-in">
                 <div className="bg-white rounded-3xl p-6 w-full max-w-xs shadow-2xl">
@@ -242,7 +264,158 @@
       );
     }
 
-    // -- Sub Components --
+    // === UI: 密碼解鎖鍵盤 ===
+    function PinInput({ title, subtitle, onComplete, onCancel, onForgot, theme, hasError }) {
+      const [pin, setPin] = useState('');
+      
+      const handlePress = (num) => {
+        if (pin.length < 4) {
+          const newPin = pin + num;
+          setPin(newPin);
+          if (newPin.length === 4) {
+            setTimeout(() => onComplete(newPin, () => setPin('')), 150);
+          }
+        }
+      };
+
+      const handleDelete = () => setPin(pin.slice(0, -1));
+
+      return (
+        <div className="fixed inset-0 z-[150] flex flex-col items-center bg-gray-50 fade-in pt-safe pb-8">
+          <div className="flex-1 w-full max-w-md flex flex-col items-center justify-center px-6">
+            <h2 className="text-2xl font-bold text-gray-800 tracking-widest mb-2">{title}</h2>
+            <p className={`text-sm tracking-widest mb-8 ${hasError ? 'text-red-500 animate-pulse' : 'text-gray-500'}`}>{subtitle}</p>
+            
+            <div className="flex gap-5 mb-12">
+              {[0,1,2,3].map(i => (
+                <div key={i} className={`w-4 h-4 rounded-full transition-all duration-300 ${pin.length > i ? 'scale-100' : 'bg-gray-200 scale-75'}`} style={{backgroundColor: pin.length > i ? theme.primary : ''}}></div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-3 gap-5 w-full max-w-[280px]">
+              {[1,2,3,4,5,6,7,8,9].map(num => (
+                <button key={num} onClick={() => handlePress(num.toString())} className="w-20 h-20 bg-white rounded-full shadow-sm flex items-center justify-center text-3xl font-light text-gray-700 active:bg-gray-100 active:scale-95 transition-all mx-auto">
+                  {num}
+                </button>
+              ))}
+              <div className="w-20 h-20 flex flex-col items-center justify-center mx-auto">
+                {onCancel && <button onClick={onCancel} className="text-sm font-medium text-gray-500 active:scale-95 mb-2">取消</button>}
+                {onForgot && <button onClick={onForgot} className="text-xs font-bold text-gray-400 active:scale-95 underline underline-offset-2">忘記密碼?</button>}
+              </div>
+              <button onClick={() => handlePress('0')} className="w-20 h-20 bg-white rounded-full shadow-sm flex items-center justify-center text-3xl font-light text-gray-700 active:bg-gray-100 active:scale-95 transition-all mx-auto">0</button>
+              <button onClick={handleDelete} className="w-20 h-20 flex items-center justify-center text-2xl text-gray-400 active:scale-95 mx-auto">⌫</button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // === UI: 管理員專屬強制解鎖/重設畫面 ===
+    function AdminModal({ onCancel, onSuccess, theme }) {
+      const [input, setInput] = useState('');
+      const [err, setErr] = useState(false);
+      return (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/40 backdrop-blur-sm px-4 fade-in">
+          <div className="bg-white rounded-3xl p-6 w-full max-w-xs shadow-2xl">
+            <h3 className="text-lg font-bold text-gray-800 text-center mb-2 tracking-widest">管理員解鎖</h3>
+            <p className="text-xs text-gray-400 text-center mb-6">請輸入管理員解鎖碼</p>
+            <input 
+              type="text" 
+              value={input} 
+              onChange={e=>{setInput(e.target.value); setErr(false);}} 
+              placeholder="輸入密碼" 
+              className={`w-full bg-gray-50 p-3.5 rounded-xl outline-none text-center font-medium border mb-6 ${err ? 'border-red-400 text-red-500' : 'border-gray-100'}`} 
+            />
+            {err && <p className="text-xs text-red-500 text-center -mt-4 mb-4">密碼錯誤，請重試</p>}
+            <div className="flex gap-3">
+              <button onClick={onCancel} className="flex-1 py-3 rounded-2xl bg-gray-100 text-gray-600 font-medium active:scale-95">取消</button>
+              <button onClick={()=>{
+                if(input === 'admin') onSuccess();
+                else setErr(true);
+              }} className="flex-1 py-3 rounded-2xl text-white font-medium shadow-sm active:scale-95" style={{backgroundColor: theme.primary}}>確認</button>
+            </div>
+          </div>
+        </div>
+      )
+    }
+
+    // === 流程: 第一次使用歡迎畫面 ===
+    function WelcomeScreen({ onComplete, theme }) {
+      const [step, setStep] = useState(1);
+      const [tempPin, setTempPin] = useState('');
+      const [errMsg, setErrMsg] = useState('');
+      
+      if (step === 1) {
+        return (
+          <div className="fixed inset-0 z-[150] flex flex-col items-center justify-center bg-gray-50 fade-in px-6 text-center pt-safe">
+            <div className="w-24 h-24 bg-white rounded-full shadow-sm flex items-center justify-center text-5xl mb-6">🌱</div>
+            <h2 className="text-2xl font-bold text-gray-800 tracking-widest mb-3">歡迎使用小樹苗記帳</h2>
+            <p className="text-sm text-gray-500 tracking-widest leading-relaxed mb-12">這是一個屬於你的小金庫。<br/>要設定密碼來保護你的隱私嗎？</p>
+            <div className="w-full max-w-xs space-y-4">
+              <button onClick={() => setStep(2)} className="w-full py-4 rounded-2xl text-white font-medium shadow-sm active:scale-95 tracking-widest" style={{backgroundColor: theme.primary}}>設定密碼保護</button>
+              <button onClick={() => onComplete(null)} className="w-full py-4 rounded-2xl bg-white text-gray-500 font-medium shadow-sm active:scale-95 tracking-widest border border-gray-100">先不用，直接開始</button>
+            </div>
+          </div>
+        );
+      }
+      if (step === 2) {
+        // 加上 key="w2" 確保元件會重新渲染並自動清空輸入
+        return <PinInput key="w2" title="設定密碼" subtitle="請輸入4位數字密碼" onComplete={(pin) => { setTempPin(pin); setErrMsg(''); setStep(3); }} onCancel={() => setStep(1)} theme={theme} />
+      }
+      if (step === 3) {
+        // 加上 key="w3"
+        return <PinInput key="w3" title="確認密碼" subtitle={errMsg || "請再次輸入密碼"} hasError={!!errMsg} onComplete={(pin, clear) => { 
+           if (pin === tempPin) onComplete(pin);
+           else { setErrMsg('兩次密碼不一致，請重試'); clear(); }
+        }} onCancel={() => {setErrMsg(''); setStep(2);}} theme={theme} />
+      }
+    }
+
+    // === 流程: 密碼鎖定畫面 ===
+    function LockScreen({ password, onUnlock, onAdminReset, theme }) {
+      const [error, setError] = useState(false);
+      const [showAdmin, setShowAdmin] = useState(false);
+      
+      return (
+        <>
+          <PinInput 
+            key="lock"
+            title="請輸入密碼" 
+            subtitle={error ? "密碼錯誤，請重試" : "請輸入4位數字密碼解鎖"} 
+            onComplete={(pin, clear) => {
+              if (pin === password) onUnlock();
+              else { setError(true); clear(); }
+            }} 
+            onForgot={() => setShowAdmin(true)}
+            theme={theme} 
+            hasError={error}
+          />
+          {showAdmin && <AdminModal onCancel={()=>setShowAdmin(false)} onSuccess={()=>{setShowAdmin(false); onAdminReset();}} theme={theme} />}
+        </>
+      );
+    }
+
+    // === UI: 更新公告視窗 ===
+    function UpdateModal({ notes, onClose, theme }) {
+      return (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/40 backdrop-blur-sm px-4 fade-in">
+          <div className="bg-white rounded-3xl p-6 w-full max-w-sm shadow-2xl">
+            <div className="w-14 h-14 rounded-full flex items-center justify-center text-3xl mx-auto mb-4 bg-gray-50 border border-gray-100">🚀</div>
+            <h3 className="text-xl font-bold text-gray-800 text-center mb-2 tracking-widest">App 已經更新囉！</h3>
+            <p className="text-xs text-gray-400 text-center mb-6">我們為小樹苗加入了新功能</p>
+            <div className="space-y-3 mb-8">
+              {notes.map((note, i) => (
+                <div key={i} className="flex items-start text-sm text-gray-600 bg-gray-50 p-3 rounded-xl border border-gray-100">
+                  <span className="leading-relaxed">{note}</span>
+                </div>
+              ))}
+            </div>
+            <button onClick={onClose} className="w-full py-4 rounded-2xl text-white font-medium shadow-sm active:scale-95 tracking-widest" style={{backgroundColor: theme.primary}}>我知道了</button>
+          </div>
+        </div>
+      )
+    }
+
     function HomeView({ transactions, theme, profile, onEdit }) {
       const currentRealDate = new Date();
       const currentRealYear = currentRealDate.getFullYear();
@@ -447,12 +620,10 @@
                     </div>
                   </div>
                 )}
-                
                 {chartType === 'bar' && (
                   <div className="h-56 flex items-end justify-around gap-2 fade-in mt-6">
                     {statsData.data.map((item, i) => {
-                      const maxAmount = statsData.data[0].amount; 
-                      const heightPct = Math.max((item.amount / maxAmount) * 100, 5); 
+                      const maxAmount = statsData.data[0].amount; const heightPct = Math.max((item.amount / maxAmount) * 100, 5); 
                       return (
                         <div key={i} className="flex flex-col items-center flex-1 h-full">
                           <div className="flex-1 w-full flex flex-col justify-end items-center">
@@ -468,7 +639,6 @@
                     })}
                   </div>
                 )}
-                
                 {chartType === 'list' && (
                   <div className="space-y-4 fade-in">
                     {statsData.data.map((item, i) => (
@@ -483,8 +653,14 @@
       );
     }
 
-    function SettingsView({ profile, setProfile, currentThemeId, setCurrentThemeId, transactions, setTransactions, theme }) {
+    function SettingsView({ profile, setProfile, currentThemeId, setCurrentThemeId, transactions, setTransactions, theme, password, setPassword }) {
       const fileInputRef = useRef(null); const importRef = useRef(null); const [msg, setMsg] = useState("");
+      
+      const [pwdFlow, setPwdFlow] = useState(null);
+      const [step, setStep] = useState(0);
+      const [tempPin, setTempPin] = useState('');
+      const [errMsg, setErrMsg] = useState('');
+      const [showAdmin, setShowAdmin] = useState(false);
 
       const handleImageUpload = (e) => {
         const file = e.target.files[0];
@@ -529,9 +705,47 @@
         reader.readAsText(file);
       };
 
+      if (pwdFlow) {
+         if (pwdFlow === 'enable') {
+           if (step === 1) return <PinInput key="e1" title="設定新密碼" subtitle="請輸入4位數字密碼" onComplete={(p) => {setTempPin(p); setErrMsg(''); setStep(2)}} onCancel={() => {setPwdFlow(null); setErrMsg('');}} theme={theme}/>
+           if (step === 2) return <PinInput key="e2" title="確認新密碼" subtitle={errMsg || "請再次輸入密碼"} hasError={!!errMsg} onComplete={(p, clear) => {
+              if (p === tempPin) { setPassword(p); localStorage.setItem('kids-finance-password', p); setPwdFlow(null); setErrMsg(''); setMsg('✅ 密碼已啟用！'); setTimeout(()=>setMsg(''),3000); }
+              else { setErrMsg('密碼不一致，請重試'); clear(); }
+           }} onCancel={() => {setStep(1); setErrMsg('');}} theme={theme}/>
+         }
+         if (pwdFlow === 'disable') {
+           return (
+             <>
+               <PinInput key="d1" title="停用密碼" subtitle={errMsg || "請輸入原密碼以停用"} hasError={!!errMsg} onComplete={(p, clear) => {
+                  if (p === password) { setPassword(null); localStorage.removeItem('kids-finance-password'); setPwdFlow(null); setErrMsg(''); setMsg('✅ 密碼已停用！'); setTimeout(()=>setMsg(''),3000); }
+                  else { setErrMsg('密碼錯誤，請重試'); clear(); }
+               }} onCancel={() => {setPwdFlow(null); setErrMsg('');}} onForgot={() => setShowAdmin(true)} theme={theme}/>
+               {showAdmin && <AdminModal onCancel={() => setShowAdmin(false)} onSuccess={() => {setPassword(null); localStorage.removeItem('kids-finance-password'); setShowAdmin(false); setPwdFlow(null); setMsg('✅ 已強制停用密碼'); setTimeout(()=>setMsg(''),3000);}} theme={theme} />}
+             </>
+           )
+         }
+         if (pwdFlow === 'change') {
+           if (step === 1) return (
+             <>
+               <PinInput key="c1" title="修改密碼" subtitle={errMsg || "請輸入原密碼"} hasError={!!errMsg} onComplete={(p, clear) => {
+                  if (p === password) { setStep(2); setErrMsg(''); }
+                  else { setErrMsg('密碼錯誤，請重試'); clear(); }
+               }} onCancel={() => {setPwdFlow(null); setErrMsg('');}} onForgot={() => setShowAdmin(true)} theme={theme}/>
+               {showAdmin && <AdminModal onCancel={() => setShowAdmin(false)} onSuccess={() => {setShowAdmin(false); setStep(2); setErrMsg('');}} theme={theme} />}
+             </>
+           )
+           if (step === 2) return <PinInput key="c2" title="設定新密碼" subtitle="請輸入4位新密碼" onComplete={(p) => {setTempPin(p); setErrMsg(''); setStep(3)}} onCancel={() => {setPwdFlow(null); setErrMsg('');}} theme={theme}/>
+           if (step === 3) return <PinInput key="c3" title="確認新密碼" subtitle={errMsg || "請再次輸入新密碼"} hasError={!!errMsg} onComplete={(p, clear) => {
+              if (p === tempPin) { setPassword(p); localStorage.setItem('kids-finance-password', p); setPwdFlow(null); setErrMsg(''); setMsg('✅ 密碼修改成功！'); setTimeout(()=>setMsg(''),3000); }
+              else { setErrMsg('密碼不一致，請重試'); clear(); }
+           }} onCancel={() => {setStep(2); setErrMsg('');}} theme={theme}/>
+         }
+      }
+
       return (
         <div className="fade-in space-y-6 pb-6">
           <h2 className="text-xl font-bold text-center text-gray-700 tracking-widest px-1">偏好設定</h2>
+          
           <div className="bg-white p-6 rounded-3xl shadow-sm border border-gray-50 space-y-6">
             <div className="flex items-center gap-5">
               <div className="relative shrink-0">
@@ -559,6 +773,23 @@
               </div>
             </div>
           </div>
+
+          <div className="bg-white p-6 rounded-3xl shadow-sm border border-gray-50">
+            <h3 className="text-[10px] font-bold text-gray-400 mb-4 tracking-widest uppercase block">隱私與安全</h3>
+            <div className={`flex items-center justify-between py-2 border-gray-50 ${password ? 'border-b mb-3' : ''}`}>
+              <span className="font-medium text-gray-700 text-sm">啟用密碼保護</span>
+              <button onClick={() => { if(password) { setPwdFlow('disable'); setStep(1); } else { setPwdFlow('enable'); setStep(1); } }} 
+                      className={`w-12 h-6 rounded-full transition-colors relative ${password ? 'bg-green-500' : 'bg-gray-200'}`}>
+                 <div className={`w-5 h-5 bg-white rounded-full absolute top-0.5 transition-transform ${password ? 'translate-x-6' : 'translate-x-0.5'}`}></div>
+              </button>
+            </div>
+            {password && (
+              <button onClick={() => {setPwdFlow('change'); setStep(1);}} className="text-sm font-medium text-gray-500 hover:text-gray-700 py-2">
+                修改密碼
+              </button>
+            )}
+          </div>
+
           <div className="bg-white p-6 rounded-3xl shadow-sm border border-gray-50">
             <h3 className="text-[10px] font-bold text-gray-400 mb-4 tracking-widest uppercase block">介面風格</h3>
             <div className="grid grid-cols-2 gap-3">
@@ -569,6 +800,7 @@
               ))}
             </div>
           </div>
+          
           <div className="bg-white p-6 rounded-3xl shadow-sm border border-gray-50">
             <h3 className="text-[10px] font-bold text-gray-400 mb-2 tracking-widest uppercase block">資料轉移 (備份與還原)</h3>
             <p className="text-xs text-gray-400 mb-5 leading-relaxed">所有記帳資料皆安全儲存於本機。若需更換手機，請先「匯出備份」，並將檔案傳至新手機後點擊「匯入資料」。</p>
